@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>تسجيل الحضور والانصراف</title>
+  <style>
+    :root {
+      --bg: #05070c;
+      --card: #0e131f;
+      --input: #070a10;
+      --border: #252e42;
+      --gold: #ebb944;
+      --gold-bright: #f7cf68;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: Tahoma, 'Segoe UI', Arial, sans-serif;
+    }
+
+    body {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background:
+        radial-gradient(circle at 50% 0%, rgba(235, 185, 68, 0.12), transparent 45%),
+        var(--bg);
+      color: var(--text);
+    }
+
+    .kiosk-card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--gold);
+      border-radius: 16px;
+      padding: 26px 22px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.65);
+    }
+
+    .kiosk-title {
+      text-align: center;
+      font-size: 1.3rem;
+      font-weight: 800;
+      color: var(--gold-bright);
+      margin-bottom: 6px;
+    }
+
+    .kiosk-sub {
+      text-align: center;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 22px;
+    }
+
+    .field-group {
+      margin-bottom: 16px;
+    }
+
+    label {
+      display: block;
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: #e2e8f0;
+      margin-bottom: 7px;
+    }
+
+    select,
+    input[type="password"] {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--input);
+      color: var(--text);
+      font-size: 1rem;
+      outline: none;
+    }
+
+    input[type="password"] {
+      text-align: center;
+      font-size: 1.1rem;
+      font-weight: 700;
+    }
+
+    select:focus,
+    input[type="password"]:focus {
+      border-color: var(--gold);
+    }
+
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 8px;
+    }
+
+    button {
+      padding: 13px 12px;
+      border: none;
+      border-radius: 10px;
+      font-size: 0.98rem;
+      font-weight: 800;
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+
+    button:active {
+      transform: scale(0.98);
+    }
+
+    .btn-checkin {
+      background: linear-gradient(135deg, #22c55e, #16a34a);
+      color: #051109;
+    }
+
+    .btn-checkout {
+      background: linear-gradient(135deg, #ef4444, #dc2626);
+      color: #ffffff;
+    }
+
+    .receipt-box {
+      margin-top: 18px;
+      padding: 14px;
+      border-radius: 10px;
+      background: var(--input);
+      border: 1px solid var(--border);
+      text-align: center;
+      font-size: 0.98rem;
+      font-weight: 800;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="kiosk-card">
+    <h1 class="kiosk-title">تسجيل الحضور والانصراف</h1>
+    <p class="kiosk-sub">اختر اسمك وأدخل الباسورد الخاص بك</p>
+
+    <div class="field-group">
+      <label for="empSelect">اسم الموظف</label>
+      <select id="empSelect"></select>
+    </div>
+
+    <div class="field-group">
+      <label for="empPass">الباسورد</label>
+      <input
+        type="password"
+        id="empPass"
+        placeholder="أدخل الباسورد"
+        autocomplete="off"
+      >
+    </div>
+
+    <div class="btn-row">
+      <button type="button" class="btn-checkin" onclick="submitScan('in')">تسجيل حضور</button>
+      <button type="button" class="btn-checkout" onclick="submitScan('out')">تسجيل مرواح</button>
+    </div>
+
+    <div id="scanReceipt" class="receipt-box"></div>
+  </div>
+
+  <script>
+    const CLOUD_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx28u4I74VN7ooLrsvT3ezfvrEiHDfw1sL6JphrjQZ8mVms12b70RFQAzUu8W3i28hQ/exec';
+    const DEFAULT_PASS = '1234';
+
+    function isCloudReady() {
+      return CLOUD_SCRIPT_URL && CLOUD_SCRIPT_URL.startsWith('https://');
+    }
+
+    async function fetchCloudState() {
+      if (!isCloudReady()) return null;
+      const res = await fetch(`${CLOUD_SCRIPT_URL}?t=${Date.now()}`);
+      if (!res.ok) return null;
+      const json = await res.json();
+      return json && json.ok ? json.data : null;
+    }
+
+    async function postCloudPayload(payload) {
+      if (!isCloudReady()) return null;
+      const res = await fetch(CLOUD_SCRIPT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) return null;
+      const json = await res.json();
+      return json && json.ok ? json.data : null;
+    }
+
+    function fillEmployeeSelect(list) {
+      const select = document.getElementById('empSelect');
+      const prev = select.value;
+      select.innerHTML =
+        '<option value="" disabled selected>-- اختر اسمك --</option>' +
+        list.map(emp => `<option value="${emp.id}">${escapeText(emp.name)}</option>`).join('');
+      if (prev && list.some(e => String(e.id) === String(prev))) {
+        select.value = prev;
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      let employees = JSON.parse(localStorage.getItem('office_employees')) || [];
+      if (!Array.isArray(employees) || employees.length === 0) {
+        employees = [
+          { id: 1, name: 'Ahmed', password: '1111', salary: 5000 },
+          { id: 2, name: 'Mohamed', password: '2222', salary: 5000 }
+        ];
+        localStorage.setItem('office_employees', JSON.stringify(employees));
+      }
+      fillEmployeeSelect(employees);
+
+      if (isCloudReady()) {
+        try {
+          const cloudData = await fetchCloudState();
+          if (cloudData) {
+            if (Array.isArray(cloudData.employees) && cloudData.employees.length > 0) {
+              employees = cloudData.employees;
+              localStorage.setItem('office_employees', JSON.stringify(employees));
+              fillEmployeeSelect(employees);
+            }
+            if (cloudData.shift_config && typeof cloudData.shift_config === 'object') {
+              localStorage.setItem('office_shift_config', JSON.stringify(cloudData.shift_config));
+            }
+          }
+        } catch (err) {
+          console.error(err);
+        }
+      }
+    });
+
+    function escapeText(str) {
+      return String(str ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[ch]));
+    }
+
+    function showReceipt(message, color) {
+      const box = document.getElementById('scanReceipt');
+      box.style.display = 'block';
+      box.style.color = color;
+      box.style.borderColor = color;
+      box.textContent = message;
+    }
+
+    async function submitScan(mode) {
+      const empId = document.getElementById('empSelect').value;
+      const enteredPass = document.getElementById('empPass').value.trim();
+
+      if (!empId) {
+        showReceipt('يرجى اختيار الاسم أولاً.', '#f87171');
+        return;
+      }
+
+      if (!enteredPass) {
+        showReceipt('يرجى إدخال الباسورد.', '#f87171');
+        return;
+      }
+
+      let employees = JSON.parse(localStorage.getItem('office_employees')) || [];
+      if (isCloudReady()) {
+        try {
+          const cloudData = await fetchCloudState();
+          if (cloudData && Array.isArray(cloudData.employees) && cloudData.employees.length > 0) {
+            employees = cloudData.employees;
+            localStorage.setItem('office_employees', JSON.stringify(employees));
+          }
+          if (cloudData && cloudData.shift_config && typeof cloudData.shift_config === 'object') {
+            localStorage.setItem('office_shift_config', JSON.stringify(cloudData.shift_config));
+          }
+        } catch (err) {
+          console.error(err);
+        }
+      }
+
+      const emp = employees.find(e => String(e.id) === String(empId));
+      const expectedPass = String(emp?.password ?? emp?.pin ?? DEFAULT_PASS).trim();
+
+      if (!emp || enteredPass !== expectedPass) {
+        showReceipt('الباسورد غير صحيح.', '#f87171');
+        return;
+      }
+
+      const now = new Date();
+      const dateStr = now.toISOString().split('T')[0];
+      const timeStr = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+
+      const shiftCfg = JSON.parse(localStorage.getItem('office_shift_config')) || { startTime: '12:00', lateTime: '12:30' };
+      const [lateH, lateM] = String(shiftCfg.lateTime || '12:30').split(':').map(Number);
+      const currentMins = now.getHours() * 60 + now.getMinutes();
+      const isLate = currentMins > ((lateH || 12) * 60 + (lateM || 30));
+
+      let logs = JSON.parse(localStorage.getItem('office_attendance')) || [];
+      let todayLog = logs.find(l => l.empName === emp.name && l.date === dateStr);
+
+      if (mode === 'in') {
+        if (todayLog) {
+          todayLog.checkIn = timeStr;
+          todayLog.isLate = isLate;
+        } else {
+          todayLog = {
+            id: Date.now(),
+            empName: emp.name,
+            date: dateStr,
+            checkIn: timeStr,
+            checkOut: '-',
+            isLate
+          };
+          logs.unshift(todayLog);
+        }
+        localStorage.setItem('office_attendance', JSON.stringify(logs));
+        if (isCloudReady()) {
+          try {
+            const updated = await postCloudPayload({
+              action: 'scan_attendance',
+              empName: emp.name,
+              mode: 'in',
+              dateStr,
+              timeStr,
+              isLate
+            });
+            if (updated && Array.isArray(updated.attendance)) {
+              localStorage.setItem('office_attendance', JSON.stringify(updated.attendance));
+            }
+          } catch (err) {
+            console.error(err);
+          }
+        }
+        document.getElementById('empPass').value = '';
+        showReceipt(`وقت الحضور: ${timeStr}`, '#22c55e');
+      } else {
+        if (todayLog) {
+          todayLog.checkOut = timeStr;
+        } else {
+          todayLog = {
+            id: Date.now(),
+            empName: emp.name,
+            date: dateStr,
+            checkIn: '-',
+            checkOut: timeStr,
+            isLate: false
+          };
+          logs.unshift(todayLog);
+        }
+        localStorage.setItem('office_attendance', JSON.stringify(logs));
+        if (isCloudReady()) {
+          try {
+            const updated = await postCloudPayload({
+              action: 'scan_attendance',
+              empName: emp.name,
+              mode: 'out',
+              dateStr,
+              timeStr,
+              isLate: false
+            });
+            if (updated && Array.isArray(updated.attendance)) {
+              localStorage.setItem('office_attendance', JSON.stringify(updated.attendance));
+            }
+          } catch (err) {
+            console.error(err);
+          }
+        }
+        document.getElementById('empPass').value = '';
+        showReceipt(`وقت المرواح: ${timeStr}`, '#38bdf8');
+      }
+    }
+  </script>
+</body>
+</html>

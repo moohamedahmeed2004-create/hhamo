@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Office Desk — Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+
+  <nav class="sidebar-nav">
+    <h2><i class="fas fa-crown"></i> <span data-i18n="brandTitle">Office Desk</span></h2>
+    <ul>
+      <li><a href="index.html" class="active"><i class="fas fa-chart-line"></i> <span data-i18n="navDashboard">Dashboard</span></a></li>
+      <li><a href="employees.html"><i class="fas fa-users"></i> <span data-i18n="navEmployees">Employees & Payroll</span></a></li>
+      <li><a href="attendance.html"><i class="fas fa-user-clock"></i> <span data-i18n="navAttendance">Attendance & Closing</span></a></li>
+      <li><a href="#" onclick="logout()" style="color: #f87171; margin-top: 24px;"><i class="fas fa-sign-out-alt"></i> <span data-i18n="navLogout">Logout</span></a></li>
+    </ul>
+  </nav>
+
+  <main class="main-content">
+    <div class="top-bar flex-between">
+      <div>
+        <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--text-primary);" data-i18n="pageTitle">Financial Control & Client CRM</h2>
+        <small style="color: var(--text-secondary);" data-i18n="pageSubtitle">Live operations, commissions, payout dates, and client pipeline</small>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+        <button type="button" id="langToggleBtn" class="btn-secondary" onclick="toggleLanguage()"><i class="fas fa-language" style="color:var(--gold)"></i> عربي</button>
+        <button type="button" class="btn-primary" onclick="openModal()"><i class="fas fa-plus-circle"></i> <span data-i18n="btnAddWithdrawal">Add Withdrawal / App</span></button>
+        <button type="button" class="btn-secondary" onclick="openAmanModal()"><i class="fas fa-shield-alt" style="color:var(--sky)"></i> <span data-i18n="btnAman">Aman Financing</span></button>
+        <button type="button" class="btn-secondary" onclick="openInstallmentModal()"><i class="fas fa-calculator" style="color:var(--violet)"></i> <span data-i18n="btnCalc">Installment Calc</span></button>
+        <button type="button" class="btn-secondary" onclick="openManualAttendanceModal()"><i class="fas fa-user-check" style="color:var(--emerald)"></i> <span data-i18n="btnAttendance">Attendance</span></button>
+        <button type="button" class="btn-secondary" onclick="openCustomerModal()"><i class="fas fa-address-book" style="color:var(--gold)"></i> <span data-i18n="btnAddClient">Add Client</span></button>
+        <button type="button" class="btn-secondary" onclick="exportToExcel('transactions')"><i class="fas fa-file-excel" style="color:var(--emerald)"></i> <span data-i18n="btnExportExcel">Export Excel</span></button>
+      </div>
+    </div>
+
+    <!-- Quick Client Search -->
+    <div style="display: flex; justify-content: flex-end; margin-bottom: 20px;">
+      <div style="position: relative; width: 340px; max-width: 100%;">
+        <div style="display: flex; align-items: center; background: var(--bg-surface); border: 1px solid var(--border-gold); border-radius: 9px; padding: 8px 12px;">
+          <i class="fas fa-search" style="color: var(--gold); margin-inline-end: 10px;"></i>
+          <input type="text" id="customerSearchInput" data-i18n-placeholder="searchPlaceholder" placeholder="Quick search client name or phone..." oninput="searchCustomerDetails()" style="width: 100%; background: transparent; border: none; color: var(--text-primary); outline: none; font-size: 0.88rem;">
+        </div>
+        <div id="customerSearchResult" style="display: none; position: absolute; left: 0; right: 0; top: 46px; background: var(--bg-elevated); border: 1px solid var(--border-gold); border-radius: 10px; padding: 12px; z-index: 100; box-shadow: 0 14px 30px rgba(0,0,0,0.55);"></div>
+      </div>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card card-yellow">
+        <i class="fas fa-wallet icon"></i>
+        <div class="info"><h3 data-i18n="statTodayVolume">Today's Volume</h3><p id="todayAmount">0 EGP</p></div>
+      </div>
+      <div class="stat-card card-red">
+        <i class="fas fa-coins icon"></i>
+        <div class="info"><h3 data-i18n="statMonthVolume">Monthly Volume</h3><p id="monthAmount">0 EGP</p></div>
+      </div>
+      <div class="stat-card card-blue">
+        <i class="fas fa-receipt icon"></i>
+        <div class="info"><h3 data-i18n="statTodayDeals">Today's Deals</h3><p id="todayCount">0</p></div>
+      </div>
+      <div class="stat-card card-white">
+        <i class="fas fa-chart-pie icon"></i>
+        <div class="info"><h3 data-i18n="statMonthDeals">Monthly Deals</h3><p id="monthCount">0</p></div>
+      </div>
+    </div>
+
+    <div class="dashboard-body">
+      <div class="table-container">
+        <h3 style="margin-bottom: 16px;"><i class="fas fa-history" style="color: var(--gold);"></i> <span data-i18n="txTableTitle">Transactions & Merchant Payout Tracker (+14 Days)</span></h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="colSales">Sales Rep</th>
+                <th data-i18n="colType">Type</th>
+                <th data-i18n="colProvider">App / Entity</th>
+                <th data-i18n="colAmount">Amount</th>
+                <th data-i18n="colRate">Rate</th>
+                <th data-i18n="colCommission">Commission</th>
+                <th data-i18n="colPayout">Merchant Payout</th>
+                <th data-i18n="colStatus">Status</th>
+                <th data-i18n="colDateTime">Date & Time</th>
+                <th data-i18n="colActions">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="transactionsTable"></tbody>
+          </table>
+        </div>
+
+        <br><br>
+        <div class="flex-between" style="margin-bottom: 14px;">
+          <h3 style="margin:0;"><i class="fas fa-clock" style="color: var(--gold);"></i> <span data-i18n="attTableTitle">Daily Attendance Log</span></h3>
+          <button type="button" class="btn-secondary" style="font-size:0.82rem; padding: 7px 12px;" onclick="openManualAttendanceModal()"><i class="fas fa-plus"></i> <span data-i18n="btnLogEntry">Log Entry</span></button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="colDate">Date</th>
+                <th data-i18n="colEmployee">Employee</th>
+                <th data-i18n="colCheckIn">Check-In</th>
+                <th data-i18n="colCheckOut">Check-Out</th>
+                <th data-i18n="colStatus">Status</th>
+                <th data-i18n="colAction">Action</th>
+              </tr>
+            </thead>
+            <tbody id="attendanceLogsTable"></tbody>
+          </table>
+        </div>
+
+        <br><br>
+        <div class="flex-between" style="margin-bottom: 14px;">
+          <h3 style="margin:0;"><i class="fas fa-address-book" style="color: var(--gold);"></i> <span data-i18n="clientsTableTitle">Client Database & Follow-Ups</span></h3>
+          <button type="button" class="btn-secondary" style="font-size:0.82rem; padding: 7px 12px;" onclick="exportToExcel('customers')"><i class="fas fa-file-excel"></i> <span data-i18n="btnExportClients">Export Clients</span></button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="colClientName">Client Name</th>
+                <th data-i18n="colPhone">Phone</th>
+                <th data-i18n="colAssignedSales">Assigned Sales</th>
+                <th data-i18n="colFollowUp">Next Follow-Up</th>
+                <th data-i18n="colStatus">Status</th>
+                <th data-i18n="colNotes">Notes</th>
+                <th data-i18n="colAction">Action</th>
+              </tr>
+            </thead>
+            <tbody id="customersTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <aside class="sales-sidebar">
+        <h3><i class="fas fa-user-tie" style="color: var(--gold);"></i> <span data-i18n="salesTeamTitle">Sales Team</span></h3>
+        <ul id="salesList"></ul>
+      </aside>
+    </div>
+  </main>
+
+  <!-- Add / Edit Withdrawal or App Modal -->
+  <div id="transactionModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeModal()">&times;</button>
+      <h2 id="modalTitle" style="margin-bottom: 6px; color: var(--gold-bright); font-size: 1.25rem;" data-i18n="modalTxTitle">New Withdrawal / App</h2>
+      <p style="color: var(--text-secondary); font-size: 0.84rem; margin-bottom: 18px;" data-i18n="modalTxSub">Select transaction type, pick or add a provider name, and review live commission.</p>
+
+      <form id="transactionForm">
+        <input type="hidden" id="editIndex" value="-1">
+        <div class="form-group">
+          <label data-i18n="lblSalesRep">Sales Representative:</label>
+          <select id="salesSelect" required></select>
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblTxType">Transaction Type:</label>
+          <select id="typeSelect" onchange="handleTypeChange()" required>
+            <option value="Withdrawal / App" data-i18n="optWithdrawal">Withdrawal / App</option>
+            <option value="Funding" data-i18n="optFunding">Funding</option>
+          </select>
+        </div>
+        <div class="form-group" id="appGroup">
+          <label id="appSelectLabel" data-i18n="lblAppProvider">App / Provider Name:</label>
+          <select id="appSelect" onchange="handleAppChange()"></select>
+        </div>
+        <div class="form-group" id="customAppGroup" style="display: none;">
+          <label data-i18n="lblNewProvider">New Provider / App Name:</label>
+          <div class="inline-add-box">
+            <input type="text" id="customAppName" data-i18n-placeholder="phNewProvider" placeholder="Enter new name (e.g. Tru, Forsa, Blnk)...">
+            <button type="button" class="btn-secondary" onclick="addProviderInline()"><i class="fas fa-plus"></i> <span data-i18n="btnAddInline">Add</span></button>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="form-group">
+            <label data-i18n="lblAmountEgp">Amount (EGP):</label>
+            <input type="number" step="any" id="amountInput" oninput="calculateCommission()" required placeholder="0.00">
+          </div>
+          <div class="form-group">
+            <label data-i18n="lblRatePct">Commission Rate (%):</label>
+            <input type="number" step="0.01" id="rateInput" oninput="calculateCommission()" required placeholder="0.0">
+          </div>
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblReqStatus">Request Status:</label>
+          <select id="statusSelect" required>
+            <option value="Pending" data-i18n="optPending">Pending Review</option>
+            <option value="Approved / Disbursed" data-i18n="optApproved">Approved / Disbursed</option>
+            <option value="Rejected" data-i18n="optRejected">Rejected</option>
+          </select>
+        </div>
+        <div class="highlight-box">
+          <span style="font-size: 0.88rem; color: var(--text-secondary); font-weight: 600;" data-i18n="lblCalcCommission">Calculated Commission:</span>
+          <span id="calculatedCommission">0.00 EGP</span>
+        </div>
+        <button type="submit" class="btn-submit" id="submitBtnText" data-i18n="btnSaveTx">Save Transaction</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Aman Financing Modal -->
+  <div id="amanModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeAmanModal()">&times;</button>
+      <h2 style="color: var(--sky); margin-bottom: 8px;"><i class="fas fa-shield-alt"></i> <span data-i18n="btnAman">Aman Financing</span></h2>
+      <p style="color: var(--text-secondary); font-size: 0.84rem; margin-bottom: 16px;">Merchant payout date is automatically calculated at +14 days.</p>
+      <form id="amanForm">
+        <div class="form-group">
+          <label data-i18n="lblSalesRep">Sales Representative:</label>
+          <select id="amanSalesSelect" required></select>
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblAmountEgp">Amount (EGP):</label>
+          <input type="number" step="any" id="amanAmountInput" oninput="calculateAmanCommission()" required placeholder="15000">
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblRatePct">Commission Rate (%):</label>
+          <input type="number" step="0.01" id="amanRateInput" oninput="calculateAmanCommission()" required placeholder="2">
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblReqStatus">Request Status:</label>
+          <select id="amanStatusSelect" required>
+            <option value="Approved / Disbursed" data-i18n="optApproved">Approved / Disbursed</option>
+            <option value="Pending" data-i18n="optPending">Pending Review</option>
+            <option value="Rejected" data-i18n="optRejected">Rejected</option>
+          </select>
+        </div>
+        <div class="highlight-box">
+          <span style="font-size: 0.88rem; color: var(--text-secondary); font-weight: 600;" data-i18n="lblCalcCommission">Calculated Commission:</span>
+          <span id="amanCalculatedCommission">0.00 EGP</span>
+        </div>
+        <button type="submit" class="btn-submit" data-i18n="btnSaveTx">Save Transaction</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Smart Installment Calculator Modal -->
+  <div id="installmentModal" class="modal">
+    <div class="modal-content" style="max-width: 500px;">
+      <button type="button" class="close-btn" onclick="closeInstallmentModal()">&times;</button>
+      <h2 style="color: var(--gold-bright); margin-bottom: 16px;"><i class="fas fa-calculator"></i> <span data-i18n="btnCalc">Installment Calc</span></h2>
+
+      <div style="background: var(--bg-input); border: 1px solid var(--border-subtle); padding: 14px; border-radius: 10px; margin-bottom: 16px;">
+        <p style="font-size: 0.82rem; color: var(--gold-bright); margin-bottom: 10px; font-weight: 700;">1. Reference Benchmark</p>
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label style="font-size: 0.78rem;">Base Amount</label>
+            <input type="number" id="refAmount" value="10000" oninput="calculateAdvancedInstallment()">
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label style="font-size: 0.78rem;">Ref Months</label>
+            <input type="number" id="refMonths" value="24" oninput="calculateAdvancedInstallment()">
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label style="font-size: 0.78rem;">Ref Installment</label>
+            <input type="number" id="refInstallment" value="500" oninput="calculateAdvancedInstallment()">
+          </div>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 12px;">
+        <div class="form-group">
+          <label data-i18n="lblAmountEgp">Amount (EGP):</label>
+          <input type="number" id="targetAmount" placeholder="25000" oninput="calculateAdvancedInstallment()">
+        </div>
+        <div class="form-group">
+          <label>Target Months:</label>
+          <input type="number" id="targetMonths" value="36" oninput="calculateAdvancedInstallment()">
+        </div>
+      </div>
+
+      <div class="highlight-box" style="flex-direction: column; align-items: flex-start; gap: 6px;">
+        <span style="font-size: 0.85rem; color: var(--text-secondary);">Monthly Installment (<span id="displayTargetMonths">36</span> months):</span>
+        <span id="targetMonthlyResult" style="font-size: 1.55rem;">0.00 EGP</span>
+        <small style="color: var(--text-secondary);">Total repayment: <b id="targetTotalResult" style="color: var(--text-primary);">0.00 EGP</b></small>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manual Attendance Modal -->
+  <div id="manualAttendanceModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeManualAttendanceModal()">&times;</button>
+      <h2 style="color: var(--gold-bright); margin-bottom: 16px;" data-i18n="modalAttTitle">Manual Attendance</h2>
+      <form id="manualAttendanceForm">
+        <div class="form-group">
+          <label data-i18n="colEmployee">Employee:</label>
+          <select id="attendanceEmpName" required></select>
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblActionType">Action Type:</label>
+          <select id="attendanceType" required>
+            <option value="checkIn" data-i18n="optCheckIn">Check-In</option>
+            <option value="checkOut" data-i18n="optCheckOut">Check-Out</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblDateTimeOpt">Date & Time (optional):</label>
+          <input type="datetime-local" id="attendanceCustomTime">
+        </div>
+        <button type="submit" class="btn-submit" data-i18n="btnSaveEntry">Save Entry</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Client Modal -->
+  <div id="customerModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeCustomerModal()">&times;</button>
+      <h2 style="color: var(--gold-bright); margin-bottom: 16px;" data-i18n="btnAddClient">Add Client</h2>
+      <form id="customerForm">
+        <div class="form-group">
+          <label data-i18n="colClientName">Client Name:</label>
+          <input type="text" id="customerName" required placeholder="Full name">
+        </div>
+        <div class="form-group">
+          <label data-i18n="colPhone">Phone:</label>
+          <input type="tel" id="customerPhone" required placeholder="01xxxxxxxxx">
+        </div>
+        <div class="form-group">
+          <label data-i18n="colAssignedSales">Assigned Sales:</label>
+          <select id="customerSalesSelect" required></select>
+        </div>
+        <div class="form-group">
+          <label data-i18n="colFollowUp">Next Follow-Up:</label>
+          <input type="date" id="nextFollowUpDate">
+        </div>
+        <div class="form-group">
+          <label data-i18n="colStatus">Status:</label>
+          <select id="customerStatusSelect">
+            <option value="Hot Lead">Hot Lead</option>
+            <option value="In Follow-Up">In Follow-Up</option>
+            <option value="Funded">Funded</option>
+            <option value="Postponed">Postponed</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label data-i18n="colNotes">Notes:</label>
+          <input type="text" id="customerNotes" placeholder="Notes...">
+        </div>
+        <button type="submit" class="btn-submit" data-i18n="btnSaveTx">Save</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+  <script src="lang.js"></script>
+</body>
+</html>

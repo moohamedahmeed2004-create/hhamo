@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Office Desk — Employees & Payroll</title>
+  <link rel="stylesheet" href="style.css">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+<body>
+
+  <nav class="sidebar-nav">
+    <h2><i class="fas fa-crown"></i> <span data-i18n="brandTitle">Office Desk</span></h2>
+    <ul>
+      <li><a href="index.html"><i class="fas fa-chart-line"></i> <span data-i18n="navDashboard">Dashboard</span></a></li>
+      <li><a href="employees.html" class="active"><i class="fas fa-users"></i> <span data-i18n="navEmployees">Employees & Payroll</span></a></li>
+      <li><a href="attendance.html"><i class="fas fa-user-clock"></i> <span data-i18n="navAttendance">Attendance & Closing</span></a></li>
+      <li><a href="#" onclick="logout()" style="color: #f87171; margin-top: 24px;"><i class="fas fa-sign-out-alt"></i> <span data-i18n="navLogout">Logout</span></a></li>
+    </ul>
+  </nav>
+
+  <main class="main-content">
+    <div class="top-bar flex-between">
+      <div>
+        <h2 style="font-size: 1.5rem; font-weight: 800;" data-i18n="empPageTitle">Payroll, Leaves & Financial Adjustments</h2>
+        <small style="color: var(--text-secondary);" data-i18n="empPageSubtitle">Manage salaries, passwords, commissions, advances, deductions, and leave balances</small>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+        <button type="button" id="langToggleBtn" class="btn-secondary" onclick="toggleLanguage()"><i class="fas fa-language" style="color:var(--gold)"></i> عربي</button>
+        <a href="attendance.html#monthly-closing-section" class="btn-secondary" style="text-decoration:none;"><i class="fas fa-file-invoice-dollar" style="color:var(--gold)"></i> <span data-i18n="btnMonthlyClosing">Monthly Closing</span></a>
+        <button class="btn-primary" onclick="openEmpModal()"><i class="fas fa-user-plus"></i> <span data-i18n="btnAddEmployee">Add Employee</span></button>
+      </div>
+    </div>
+
+    <div class="table-container full-width">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="colEmployee">Employee</th>
+              <th>باسورد الموظف</th>
+              <th data-i18n="colBaseSalary">Base Salary</th>
+              <th data-i18n="colLeaveBalance">Leave Balance</th>
+              <th data-i18n="colAdvances">Advances</th>
+              <th data-i18n="colDeductions">Deductions</th>
+              <th data-i18n="colCommissions">Commissions</th>
+              <th data-i18n="colNetPayable">Net Payable</th>
+              <th data-i18n="colActions">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="employeesTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <div id="passwordModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closePasswordModal()">&times;</button>
+      <h2 style="color: var(--gold-bright); margin-bottom: 16px;">تحديد / تعديل باسورد الموظف</h2>
+      <form id="passwordForm">
+        <input type="hidden" id="passEmpId">
+        <div class="form-group">
+          <label>اسم الموظف:</label>
+          <input type="text" id="passEmpNameDisplay" readonly style="opacity:0.85;">
+        </div>
+        <div class="form-group">
+          <label for="newEmpPasswordInput">باسورد الموظف:</label>
+          <input type="text" id="newEmpPasswordInput" required placeholder="اكتب الباسورد هنا...">
+        </div>
+        <button type="submit" class="btn-submit">حفظ الباسورد</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="vacationModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeVacationModal()">&times;</button>
+      <h2 style="color: var(--gold-bright); margin-bottom: 16px;" data-i18n="modalLeaveTitle">Record Employee Leave</h2>
+      <form id="vacationForm">
+        <input type="hidden" id="vacationEmpId">
+        <div class="form-group">
+          <label data-i18n="lblLeaveType">Leave Calculation Type:</label>
+          <select id="vacationType" required>
+            <option value="balance" data-i18n="optLeaveBalance">Deduct from Leave Balance (No Salary Cut)</option>
+            <option value="deduction" data-i18n="optLeaveDeduction">Deduct Day Value from Salary</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblLeaveDays">Number of Days:</label>
+          <input type="number" id="vacationDays" value="1" min="1" required>
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblReasonNotes">Reason / Notes:</label>
+          <input type="text" id="vacationNote" data-i18n-placeholder="phLeaveNotes" placeholder="Annual leave, personal reason...">
+        </div>
+        <button type="submit" class="btn-submit" data-i18n="btnSaveLeave">Save Leave</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="actionModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeActionModal()">&times;</button>
+      <h2 id="actionModalTitle" style="color: var(--gold-bright); margin-bottom: 16px;" data-i18n="modalAdjTitle">Record Adjustment</h2>
+      <form id="actionForm">
+        <input type="hidden" id="actionEmpId">
+        <input type="hidden" id="actionType">
+        <div class="form-group">
+          <label data-i18n="lblAmountEgp">Amount (EGP):</label>
+          <input type="number" id="actionAmount" required placeholder="0.00">
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblReasonNotes">Reason / Notes:</label>
+          <input type="text" id="actionNote" data-i18n-placeholder="phReason" required placeholder="Reason...">
+        </div>
+        <button type="submit" class="btn-submit" data-i18n="btnSaveAdj">Save Adjustment</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="historyModal" class="modal">
+    <div class="modal-content" style="max-width: 640px;">
+      <button type="button" class="close-btn" onclick="closeHistoryModal()">&times;</button>
+      <h2 id="historyEmpName" style="color: var(--gold-bright); margin-bottom: 16px;" data-i18n="modalHistoryTitle">Employee History</h2>
+      <div class="table-wrap" style="max-height: 360px; overflow-y: auto;">
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="colType">Type</th>
+              <th data-i18n="colAmount">Amount</th>
+              <th data-i18n="colNotes">Notes</th>
+              <th data-i18n="colDate">Date</th>
+              <th data-i18n="colAction">Action</th>
+            </tr>
+          </thead>
+          <tbody id="historyTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div id="empModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeEmpModal()">&times;</button>
+      <h2 style="color: var(--gold-bright); margin-bottom: 16px;" data-i18n="modalAddEmpTitle">Add New Employee</h2>
+      <form id="empForm">
+        <div class="form-group">
+          <label data-i18n="lblEmpName">Employee Name:</label>
+          <input type="text" id="empName" data-i18n-placeholder="phEmpName" required placeholder="Full name">
+        </div>
+        <div class="form-group">
+          <label for="empPassword">باسورد الموظف:</label>
+          <input type="text" id="empPassword" name="empPassword" required placeholder="اكتب باسورد للموظف...">
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblBaseSalary">Base Salary (EGP):</label>
+          <input type="number" id="empSalary" required placeholder="5000">
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblDefaultLeave">Default Leave Balance (Days):</label>
+          <input type="number" id="empVacationBalance" value="21" required>
+        </div>
+        <button type="submit" class="btn-submit" data-i18n="btnSaveEmp">Save Employee</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+  <script src="lang.js"></script>
+</body>
+</html>

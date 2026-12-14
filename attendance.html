@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Office Desk — Attendance & Monthly Closing</title>
+  <link rel="stylesheet" href="style.css">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+<body>
+
+  <nav class="sidebar-nav">
+    <h2><i class="fas fa-crown"></i> <span data-i18n="brandTitle">Office Desk</span></h2>
+    <ul>
+      <li><a href="index.html"><i class="fas fa-chart-line"></i> <span data-i18n="navDashboard">Dashboard</span></a></li>
+      <li><a href="employees.html"><i class="fas fa-users"></i> <span data-i18n="navEmployees">Employees & Payroll</span></a></li>
+      <li><a href="attendance.html" class="active"><i class="fas fa-user-clock"></i> <span data-i18n="navAttendance">Attendance & Closing</span></a></li>
+      <li><a href="#" onclick="logout()" style="color: #f87171; margin-top: 24px;"><i class="fas fa-sign-out-alt"></i> <span data-i18n="navLogout">Logout</span></a></li>
+    </ul>
+  </nav>
+
+  <main class="main-content">
+    <div class="top-bar flex-between">
+      <div>
+        <h2 style="font-size: 1.5rem; font-weight: 800;" data-i18n="attPageTitle">Attendance, Shift Rules & Monthly Closing</h2>
+        <small style="color: var(--text-secondary);" data-i18n="attPageSubtitle">Shift schedule, QR attendance kiosk, monthly reports, and salary closings</small>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+        <button type="button" id="langToggleBtn" class="btn-secondary" onclick="toggleLanguage()"><i class="fas fa-language" style="color:var(--gold)"></i> عربي</button>
+        <a href="scan.html" target="_blank" class="btn-secondary" style="text-decoration:none;"><i class="fas fa-qrcode" style="color:var(--gold)"></i> فتح شاشة التسجيل</a>
+        <button class="btn-primary" onclick="openManualAttendanceModal()"><i class="fas fa-user-plus"></i> <span data-i18n="btnManualAtt">Record Manual Attendance</span></button>
+      </div>
+    </div>
+
+    <div class="card-container" style="grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));">
+      <div class="card">
+        <h3><i class="fas fa-business-time" style="color:var(--gold)"></i> <span data-i18n="shiftSettingsTitle">Shift & Late Threshold</span></h3>
+        <div class="form-group" style="margin-top:12px;">
+          <label data-i18n="lblShiftStart">Shift Start Time:</label>
+          <input type="time" id="shiftStartTime" value="12:00">
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblLateThreshold">Late Threshold Time:</label>
+          <input type="time" id="lateThresholdTime" value="12:30">
+        </div>
+        <button type="button" class="btn-submit" onclick="saveShiftConfig()"><i class="fas fa-save"></i> <span data-i18n="btnSaveShift">Save Shift Settings</span></button>
+      </div>
+
+      <div class="card">
+        <h3><i class="fas fa-qrcode" style="color:var(--gold)"></i> QR Attendance Kiosk (`scan.html`)</h3>
+        <div class="form-group" style="margin-top:12px;">
+          <label>رابط صفحة تسجيل الحضور والانصراف:</label>
+          <input type="text" id="scanPageUrlInput" placeholder="https://your-domain.com/scan.html">
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+          <button type="button" class="btn-secondary" onclick="generateScanQr()">توليد QR Code</button>
+          <button type="button" class="btn-secondary" onclick="copyScanUrl()">نسخ الرابط</button>
+          <button type="button" class="btn-secondary" onclick="printScanQr()"><i class="fas fa-print" style="color:var(--gold)"></i> طباعة</button>
+          <button type="button" class="btn-secondary" onclick="changeScanQr()"><i class="fas fa-sync-alt" style="color:var(--gold)"></i> تغيير الكيوار</button>
+        </div>
+        <div id="scanQrPreview" style="text-align:center; padding:8px; background:var(--bg-input); border-radius:10px; border:1px solid var(--border-subtle);"></div>
+      </div>
+    </div>
+
+    <div class="table-container full-width">
+      <h3 style="margin-bottom: 14px;" data-i18n="attLogsTitle">Daily Attendance Log</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="colDate">Date</th>
+              <th data-i18n="colEmployee">Employee</th>
+              <th data-i18n="colCheckIn">Check-In</th>
+              <th data-i18n="colCheckOut">Check-Out</th>
+              <th data-i18n="colStatus">Status</th>
+              <th data-i18n="colAction">Action</th>
+            </tr>
+          </thead>
+          <tbody id="attendanceLogsTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="table-container full-width" id="monthly-closing-section" style="margin-top: 24px;">
+      <h3 style="margin-bottom: 14px;" data-i18n="monthlyClosingTitle">Monthly Closing & Salary Settlement</h3>
+      <form id="monthlyClosingForm" onsubmit="closeEmployeeForMonth(event)" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:16px;">
+        <div class="form-group" style="margin:0;">
+          <label data-i18n="colEmployee">Employee</label>
+          <select id="closingEmpSelect"></select>
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label data-i18n="lblMonth">Month</label>
+          <input type="month" id="closingMonthSelect" onchange="renderMonthlyClosings()">
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label data-i18n="colNotes">Notes</label>
+          <input type="text" id="closingNotesInput" placeholder="Settlement note...">
+        </div>
+        <div style="display:flex; align-items:flex-end;">
+          <button type="submit" class="btn-submit" data-i18n="btnCloseMonth">Close Employee Month</button>
+        </div>
+      </form>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="lblMonth">Month</th>
+              <th data-i18n="colEmployee">Employee</th>
+              <th data-i18n="colTransactions">Transactions</th>
+              <th data-i18n="colBaseSalary">Base Salary</th>
+              <th data-i18n="colCommissions">Commissions</th>
+              <th data-i18n="colDeductions">Advances & Deductions</th>
+              <th data-i18n="colNetPayable">Net Payable</th>
+              <th data-i18n="colStatus">Status</th>
+              <th data-i18n="colAction">Action</th>
+            </tr>
+          </thead>
+          <tbody id="monthlyClosingsTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <div id="manualAttendanceModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeManualAttendanceModal()">&times;</button>
+      <h2 style="color: var(--gold-bright); margin-bottom: 16px;" data-i18n="btnManualAtt">Record Manual Attendance</h2>
+      <form id="manualAttendanceForm">
+        <div class="form-group">
+          <label data-i18n="colEmployee">Employee</label>
+          <select id="attendanceEmpName"></select>
+        </div>
+        <div class="form-group">
+          <label data-i18n="colType">Type</label>
+          <select id="attendanceType">
+            <option value="checkIn" data-i18n="colCheckIn">Check-In</option>
+            <option value="checkOut" data-i18n="colCheckOut">Check-Out</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label data-i18n="colDate">Date & Time</label>
+          <input type="datetime-local" id="attendanceCustomTime">
+        </div>
+        <button type="submit" class="btn-submit" data-i18n="btnSaveAdj">Save</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+  <script src="lang.js"></script>
+</body>
+</html>

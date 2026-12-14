@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Office Desk — Login</title>
+  <link rel="stylesheet" href="style.css">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+  <style>
+    body {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+    }
+    .login-card {
+      background: linear-gradient(165deg, var(--bg-surface), #171b24);
+      padding: 34px;
+      border-radius: 16px;
+      width: 100%;
+      max-width: 420px;
+      border: 1px solid var(--border-gold);
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.55);
+      text-align: center;
+    }
+    .otp-box {
+      display: flex;
+      gap: 10px;
+      margin-top: 6px;
+    }
+    .otp-btn {
+      background: var(--bg-elevated);
+      color: var(--gold-bright);
+      border: 1px solid var(--border-gold);
+      padding: 10px 14px;
+      border-radius: 9px;
+      cursor: pointer;
+      font-weight: 700;
+      white-space: nowrap;
+      transition: 0.2s;
+    }
+    .otp-btn:hover {
+      background: var(--gold-soft);
+    }
+    .otp-display {
+      margin-top: 10px;
+      padding: 10px;
+      background: var(--gold-soft);
+      border: 1px dashed var(--border-gold);
+      border-radius: 9px;
+      color: var(--gold-bright);
+      font-weight: 800;
+      font-size: 1.15rem;
+      letter-spacing: 2px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="login-card">
+    <h2 style="color: var(--gold-bright); margin-bottom: 8px;"><i class="fas fa-crown"></i> Office Desk</h2>
+    <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 24px;">Sign in to access your workspace</p>
+
+    <form id="loginForm" onsubmit="handleLogin(event)">
+      <div class="form-group">
+        <label>Username:</label>
+        <input type="text" id="usernameInput" required placeholder="Enter username">
+      </div>
+
+      <div class="form-group">
+        <label>Password:</label>
+        <input type="password" id="passwordInput" required placeholder="Enter password">
+      </div>
+
+      <div class="form-group">
+        <label>Verification Code (OTP):</label>
+        <div class="otp-box">
+          <input type="text" id="otpInput" required placeholder="Enter OTP code">
+          <button type="button" class="otp-btn" onclick="generateOTP()"><i class="fas fa-key"></i> Generate</button>
+        </div>
+        <div id="otpDisplay" class="otp-display"></div>
+      </div>
+
+      <button type="submit" class="btn-submit" style="margin-top: 12px;">Sign In</button>
+    </form>
+  </div>
+
+  <script>
+    let generatedOTP = null;
+
+    function generateOTP() {
+      generatedOTP = Math.floor(100000 + Math.random() * 900000).toString();
+      const otpDisplay = document.getElementById('otpDisplay');
+      otpDisplay.innerText = `OTP Code: ${generatedOTP}`;
+      otpDisplay.style.display = 'block';
+    }
+
+    function handleLogin(e) {
+      e.preventDefault();
+      const user = document.getElementById('usernameInput').value.trim();
+      const pass = document.getElementById('passwordInput').value.trim();
+      const enteredOTP = document.getElementById('otpInput').value.trim();
+
+      const defaultUser = 'Mohamed';
+      const defaultPass = '614511';
+
+      if (user !== defaultUser || pass !== defaultPass) {
+        alert('Invalid username or password.');
+        return;
+      }
+
+      if (!generatedOTP) {
+        alert('Please click Generate to get an OTP code first.');
+        return;
+      }
+
+      if (enteredOTP !== generatedOTP) {
+        alert('Invalid OTP code.');
+        return;
+      }
+
+      sessionStorage.setItem('isLoggedIn', 'true');
+      window.location.href = 'index.html';
+    }
+  </script>
+</body>
+</html>
