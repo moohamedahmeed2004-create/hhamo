@@ -133,9 +133,10 @@
       background: var(--input);
       border: 1px solid var(--border);
       text-align: center;
-      font-size: 0.98rem;
+      font-size: 0.92rem;
       font-weight: 800;
       display: none;
+      word-break: break-word;
     }
   </style>
 </head>
@@ -146,7 +147,9 @@
 
     <div class="field-group">
       <label for="empSelect">اسم الموظف</label>
-      <select id="empSelect"></select>
+      <select id="empSelect">
+        <option value="" disabled selected>جاري تحميل الأسماء...</option>
+      </select>
     </div>
 
     <div class="field-group">
@@ -176,11 +179,12 @@
     }
 
     async function fetchCloudState() {
-      if (!isCloudReady()) return null;
-      const res = await fetch(`${CLOUD_SCRIPT_URL}?t=${Date.now()}`);
-      if (!res.ok) return null;
+      if (!isCloudReady()) throw new Error('رابط السكريبت غير مضبوط');
+      const res = await fetch(`${CLOUD_SCRIPT_URL}?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
-      return json && json.ok ? json.data : null;
+      if (!json || !json.ok || !json.data) throw new Error(json?.error || 'رد السكريبت غير صالح');
+      return json.data;
     }
 
     async function postCloudPayload(payload) {
@@ -194,47 +198,6 @@
       const json = await res.json();
       return json && json.ok ? json.data : null;
     }
-
-    function fillEmployeeSelect(list) {
-      const select = document.getElementById('empSelect');
-      const prev = select.value;
-      select.innerHTML =
-        '<option value="" disabled selected>-- اختر اسمك --</option>' +
-        list.map(emp => `<option value="${emp.id}">${escapeText(emp.name)}</option>`).join('');
-      if (prev && list.some(e => String(e.id) === String(prev))) {
-        select.value = prev;
-      }
-    }
-
-    document.addEventListener('DOMContentLoaded', async () => {
-      let employees = JSON.parse(localStorage.getItem('office_employees')) || [];
-      if (!Array.isArray(employees) || employees.length === 0) {
-        employees = [
-          { id: 1, name: 'Ahmed', password: '1111', salary: 5000 },
-          { id: 2, name: 'Mohamed', password: '2222', salary: 5000 }
-        ];
-        localStorage.setItem('office_employees', JSON.stringify(employees));
-      }
-      fillEmployeeSelect(employees);
-
-      if (isCloudReady()) {
-        try {
-          const cloudData = await fetchCloudState();
-          if (cloudData) {
-            if (Array.isArray(cloudData.employees) && cloudData.employees.length > 0) {
-              employees = cloudData.employees;
-              localStorage.setItem('office_employees', JSON.stringify(employees));
-              fillEmployeeSelect(employees);
-            }
-            if (cloudData.shift_config && typeof cloudData.shift_config === 'object') {
-              localStorage.setItem('office_shift_config', JSON.stringify(cloudData.shift_config));
-            }
-          }
-        } catch (err) {
-          console.error(err);
-        }
-      }
-    });
 
     function escapeText(str) {
       return String(str ?? '').replace(/[&<>"']/g, ch => ({
@@ -254,6 +217,37 @@
       box.textContent = message;
     }
 
+    function fillEmployeeSelect(list) {
+      const select = document.getElementById('empSelect');
+      const prev = select.value;
+      if (!Array.isArray(list) || list.length === 0) {
+        select.innerHTML = '<option value="" disabled selected>لا يوجد موظفون في الشيت</option>';
+        return;
+      }
+      select.innerHTML =
+        '<option value="" disabled selected>-- اختر اسمك --</option>' +
+        list.map(emp => `<option value="${escapeText(emp.id)}">${escapeText(emp.name)}</option>`).join('');
+      if (prev && list.some(e => String(e.id) === String(prev))) {
+        select.value = prev;
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      try {
+        const cloudData = await fetchCloudState();
+        const list = Array.isArray(cloudData.employees) ? cloudData.employees : [];
+        localStorage.setItem('office_employees', JSON.stringify(list));
+        if (cloudData.shift_config && typeof cloudData.shift_config === 'object') {
+          localStorage.setItem('office_shift_config', JSON.stringify(cloudData.shift_config));
+        }
+        fillEmployeeSelect(list);
+      } catch (err) {
+        const cached = JSON.parse(localStorage.getItem('office_employees') || '[]');
+        fillEmployeeSelect(cached);
+        showReceipt(`تعذر جلب الأسماء من الشيت: ${err.message}`, '#f87171');
+      }
+    });
+
     async function submitScan(mode) {
       const empId = document.getElementById('empSelect').value;
       const enteredPass = document.getElementById('empPass').value.trim();
@@ -269,20 +263,16 @@
       }
 
       let employees = JSON.parse(localStorage.getItem('office_employees')) || [];
-      if (isCloudReady()) {
-        try {
-          const cloudData = await fetchCloudState();
-          if (cloudData && Array.isArray(cloudData.employees) && cloudData.employees.length > 0) {
-            employees = cloudData.employees;
-            localStorage.setItem('office_employees', JSON.stringify(employees));
-          }
-          if (cloudData && cloudData.shift_config && typeof cloudData.shift_config === 'object') {
-            localStorage.setItem('office_shift_config', JSON.stringify(cloudData.shift_config));
-          }
-        } catch (err) {
-          console.error(err);
+      try {
+        const cloudData = await fetchCloudState();
+        if (Array.isArray(cloudData.employees) && cloudData.employees.length > 0) {
+          employees = cloudData.employees;
+          localStorage.setItem('office_employees', JSON.stringify(employees));
         }
-      }
+        if (cloudData.shift_config && typeof cloudData.shift_config === 'object') {
+          localStorage.setItem('office_shift_config', JSON.stringify(cloudData.shift_config));
+        }
+      } catch (_) {}
 
       const emp = employees.find(e => String(e.id) === String(empId));
       const expectedPass = String(emp?.password ?? emp?.pin ?? DEFAULT_PASS).trim();
@@ -320,22 +310,20 @@
           logs.unshift(todayLog);
         }
         localStorage.setItem('office_attendance', JSON.stringify(logs));
-        if (isCloudReady()) {
-          try {
-            const updated = await postCloudPayload({
-              action: 'scan_attendance',
-              empName: emp.name,
-              mode: 'in',
-              dateStr,
-              timeStr,
-              isLate
-            });
-            if (updated && Array.isArray(updated.attendance)) {
-              localStorage.setItem('office_attendance', JSON.stringify(updated.attendance));
-            }
-          } catch (err) {
-            console.error(err);
+        try {
+          const updated = await postCloudPayload({
+            action: 'scan_attendance',
+            empName: emp.name,
+            mode: 'in',
+            dateStr,
+            timeStr,
+            isLate
+          });
+          if (updated && Array.isArray(updated.attendance)) {
+            localStorage.setItem('office_attendance', JSON.stringify(updated.attendance));
           }
+        } catch (err) {
+          console.error(err);
         }
         document.getElementById('empPass').value = '';
         showReceipt(`وقت الحضور: ${timeStr}`, '#22c55e');
@@ -354,22 +342,20 @@
           logs.unshift(todayLog);
         }
         localStorage.setItem('office_attendance', JSON.stringify(logs));
-        if (isCloudReady()) {
-          try {
-            const updated = await postCloudPayload({
-              action: 'scan_attendance',
-              empName: emp.name,
-              mode: 'out',
-              dateStr,
-              timeStr,
-              isLate: false
-            });
-            if (updated && Array.isArray(updated.attendance)) {
-              localStorage.setItem('office_attendance', JSON.stringify(updated.attendance));
-            }
-          } catch (err) {
-            console.error(err);
+        try {
+          const updated = await postCloudPayload({
+            action: 'scan_attendance',
+            empName: emp.name,
+            mode: 'out',
+            dateStr,
+            timeStr,
+            isLate: false
+          });
+          if (updated && Array.isArray(updated.attendance)) {
+            localStorage.setItem('office_attendance', JSON.stringify(updated.attendance));
           }
+        } catch (err) {
+          console.error(err);
         }
         document.getElementById('empPass').value = '';
         showReceipt(`وقت المرواح: ${timeStr}`, '#38bdf8');
