@@ -26,6 +26,12 @@ function tr(key, fallback) {
   return fallback;
 }
 
+function normalizeList(raw) {
+  if (!raw) return [];
+  const arr = Array.isArray(raw) ? raw : Object.values(raw);
+  return arr.filter(item => item && typeof item === 'object');
+}
+
 function todayYMD() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -61,8 +67,8 @@ function normEmp(e, i) {
 
 function loadSalesData() {
   try {
-    const r = JSON.parse(localStorage.getItem('office_employees'));
-    employees = Array.isArray(r) && r.length ? r.map(normEmp) : [
+    const r = normalizeList(JSON.parse(localStorage.getItem('office_employees')));
+    employees = r.length ? r.map(normEmp) : [
       normEmp({ id: 1, name: 'Ahmed', password: '1111', salary: 5000 }, 0),
       normEmp({ id: 2, name: 'Mohamed', password: '2222', salary: 5000 }, 1)
     ];
@@ -73,21 +79,15 @@ function loadSalesData() {
     ];
   }
 
-  try { attendanceLogs = JSON.parse(localStorage.getItem('office_attendance')) || []; } catch { attendanceLogs = []; }
-  if (!Array.isArray(attendanceLogs)) attendanceLogs = [];
-
-  try { transactions = JSON.parse(localStorage.getItem('office_transactions')) || []; } catch { transactions = []; }
-  if (!Array.isArray(transactions)) transactions = [];
-
-  try { customersList = JSON.parse(localStorage.getItem('office_customers')) || []; } catch { customersList = []; }
-  if (!Array.isArray(customersList)) customersList = [];
-
-  try { monthlyClosings = JSON.parse(localStorage.getItem('office_monthly_closings')) || []; } catch { monthlyClosings = []; }
-  if (!Array.isArray(monthlyClosings)) monthlyClosings = [];
+  try { attendanceLogs = normalizeList(JSON.parse(localStorage.getItem('office_attendance'))); } catch { attendanceLogs = []; }
+  try { transactions = normalizeList(JSON.parse(localStorage.getItem('office_transactions'))); } catch { transactions = []; }
+  try { customersList = normalizeList(JSON.parse(localStorage.getItem('office_customers'))); } catch { customersList = []; }
+  try { monthlyClosings = normalizeList(JSON.parse(localStorage.getItem('office_monthly_closings'))); } catch { monthlyClosings = []; }
 
   try {
     const rp = JSON.parse(localStorage.getItem('office_providers'));
-    providersList = Array.isArray(rp) && rp.length ? Array.from(new Set([...DEFAULT_PROVIDERS, ...rp])) : [...DEFAULT_PROVIDERS];
+    const cleanRp = normalizeList(rp).map(x => String(x)).filter(Boolean);
+    providersList = cleanRp.length ? Array.from(new Set([...DEFAULT_PROVIDERS, ...cleanRp])) : [...DEFAULT_PROVIDERS];
   } catch { providersList = [...DEFAULT_PROVIDERS]; }
 
   try {
@@ -138,9 +138,9 @@ function saveData() {
 
 function mergeById(localArr, cloudArr) {
   const map = new Map();
-  (localArr || []).forEach((item, idx) => map.set(String(item?.id ?? `l_${idx}`), item));
-  (cloudArr || []).forEach((item, idx) => map.set(String(item?.id ?? `c_${idx}`), item));
-  return Array.from(map.values());
+  normalizeList(localArr).forEach((item, idx) => map.set(String(item?.id ?? `l_${idx}`), item));
+  normalizeList(cloudArr).forEach((item, idx) => map.set(String(item?.id ?? `c_${idx}`), item));
+  return Array.from(map.values()).sort((a, b) => Number(b?.id || 0) - Number(a?.id || 0));
 }
 
 async function syncSheetDown() {
@@ -152,36 +152,48 @@ async function syncSheetDown() {
     if (!d || typeof d !== 'object') return;
     let changed = false;
 
-    if (Array.isArray(d.employees) && d.employees.length) {
-      employees = d.employees.map(normEmp);
+    const cloudEmps = normalizeList(d.employees);
+    if (cloudEmps.length) {
+      employees = cloudEmps.map(normEmp);
       localStorage.setItem('office_employees', JSON.stringify(employees));
       changed = true;
     }
-    if (Array.isArray(d.attendance) && d.attendance.length) {
-      attendanceLogs = mergeById(attendanceLogs, d.attendance);
+
+    const cloudAtt = normalizeList(d.attendance);
+    if (cloudAtt.length) {
+      attendanceLogs = mergeById(attendanceLogs, cloudAtt);
       localStorage.setItem('office_attendance', JSON.stringify(attendanceLogs));
       changed = true;
     }
-    if (Array.isArray(d.transactions) && d.transactions.length) {
-      transactions = mergeById(transactions, d.transactions);
+
+    const cloudTx = normalizeList(d.transactions);
+    if (cloudTx.length) {
+      transactions = mergeById(transactions, cloudTx);
       localStorage.setItem('office_transactions', JSON.stringify(transactions));
       changed = true;
     }
-    if (Array.isArray(d.customers) && d.customers.length) {
-      customersList = mergeById(customersList, d.customers);
+
+    const cloudCust = normalizeList(d.customers);
+    if (cloudCust.length) {
+      customersList = mergeById(customersList, cloudCust);
       localStorage.setItem('office_customers', JSON.stringify(customersList));
       changed = true;
     }
-    if (Array.isArray(d.monthlyClosings) && d.monthlyClosings.length) {
-      monthlyClosings = mergeById(monthlyClosings, d.monthlyClosings);
+
+    const cloudClosings = normalizeList(d.monthlyClosings);
+    if (cloudClosings.length) {
+      monthlyClosings = mergeById(monthlyClosings, cloudClosings);
       localStorage.setItem('office_monthly_closings', JSON.stringify(monthlyClosings));
       changed = true;
     }
-    if (Array.isArray(d.providers) && d.providers.length) {
-      providersList = Array.from(new Set([...DEFAULT_PROVIDERS, ...d.providers]));
+
+    const cloudProviders = normalizeList(d.providers).map(x => String(x)).filter(Boolean);
+    if (cloudProviders.length) {
+      providersList = Array.from(new Set([...DEFAULT_PROVIDERS, ...cloudProviders]));
       localStorage.setItem('office_providers', JSON.stringify(providersList));
       changed = true;
     }
+
     if (d.shift_config && typeof d.shift_config === 'object') {
       shiftConfig = {
         startTime: d.shift_config.startTime || shiftConfig.startTime || '12:00',
@@ -190,6 +202,7 @@ async function syncSheetDown() {
       localStorage.setItem('office_shift_config', JSON.stringify(shiftConfig));
       changed = true;
     }
+
     if (changed) renderAll();
   } catch (err) {
     console.error(err);
@@ -850,7 +863,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const type = document.getElementById('actionType')?.value || 'advance';
     const amt = Number(document.getElementById('actionAmount')?.value || 0) || 0;
     const note = String(document.getElementById('actionNote')?.value ?? '').trim();
-    const emp = employees.find(x => String(e.id) === String(id));
+    const emp = employees.find(x => String(emp.id) === String(id));
     if (!emp || amt <= 0) return;
     emp.history.unshift({ type, amount: amt, note, date: todayYMD() });
     if (type === 'advance') emp.advances = (Number(emp.advances || 0) || 0) + amt;
