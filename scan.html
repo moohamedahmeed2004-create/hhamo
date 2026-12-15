@@ -109,10 +109,15 @@
       font-size: 0.98rem;
       font-weight: 800;
       cursor: pointer;
-      transition: transform 0.15s ease;
+      transition: transform 0.15s ease, opacity 0.15s ease;
     }
 
-    button:active {
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    button:active:not(:disabled) {
       transform: scale(0.98);
     }
 
@@ -163,8 +168,8 @@
     </div>
 
     <div class="btn-row">
-      <button type="button" class="btn-checkin" onclick="submitScan('in')">تسجيل حضور</button>
-      <button type="button" class="btn-checkout" onclick="submitScan('out')">تسجيل مرواح</button>
+      <button type="button" id="btnCheckIn" class="btn-checkin" onclick="submitScan('in')">تسجيل حضور</button>
+      <button type="button" id="btnCheckOut" class="btn-checkout" onclick="submitScan('out')">تسجيل مرواح</button>
     </div>
 
     <div id="scanReceipt" class="receipt-box"></div>
@@ -173,10 +178,17 @@
   <script>
     const FIREBASE_DB_URL = 'https://officedeskapp-default-rtdb.firebaseio.com';
     const DEFAULT_PASS = '1234';
+    let isSubmitting = false;
 
     function dbUrl(path) {
       const clean = String(FIREBASE_DB_URL || '').trim().replace(/\/+$/, '');
       return `${clean}/${path}.json`;
+    }
+
+    function normalizeList(raw) {
+      if (!raw) return [];
+      const arr = Array.isArray(raw) ? raw : Object.values(raw);
+      return arr.filter(item => item && typeof item === 'object');
     }
 
     async function fetchFirebaseState() {
@@ -213,25 +225,36 @@
       box.textContent = message;
     }
 
+    function setButtonsDisabled(disabled) {
+      document.getElementById('btnCheckIn').disabled = disabled;
+      document.getElementById('btnCheckOut').disabled = disabled;
+    }
+
     function fillEmployeeSelect(list) {
       const select = document.getElementById('empSelect');
       const prev = select.value;
-      if (!Array.isArray(list) || list.length === 0) {
+      const cleanList = normalizeList(list).filter(emp => String(emp.name ?? '').trim() !== '');
+
+      if (cleanList.length === 0) {
         select.innerHTML = '<option value="" disabled selected>لا يوجد موظفون مسجلون</option>';
         return;
       }
+
       select.innerHTML =
         '<option value="" disabled selected>-- اختر اسمك --</option>' +
-        list.map(emp => `<option value="${escapeText(emp.id)}">${escapeText(emp.name)}</option>`).join('');
-      if (prev && list.some(e => String(e.id) === String(prev))) {
+        cleanList
+          .map(emp => `<option value="${escapeText(emp.id)}">${escapeText(emp.name)}</option>`)
+          .join('');
+
+      if (prev && cleanList.some(e => String(e.id) === String(prev))) {
         select.value = prev;
       }
     }
 
-    document.addEventListener('DOMContentLoaded', async () => {
+    async function loadEmployeesFromCloud() {
       try {
         const state = await fetchFirebaseState();
-        const list = Array.isArray(state?.employees) ? state.employees : [];
+        const list = normalizeList(state?.employees);
         localStorage.setItem('office_employees', JSON.stringify(list));
         if (state?.shift_config && typeof state.shift_config === 'object') {
           localStorage.setItem('office_shift_config', JSON.stringify(state.shift_config));
@@ -241,13 +264,17 @@
           showReceipt('قاعدة البيانات متصلة ولكن لا توجد أسماء موظفين مسجلة بعد.', '#f87171');
         }
       } catch (err) {
-        const cached = JSON.parse(localStorage.getItem('office_employees') || '[]');
+        const cached = normalizeList(JSON.parse(localStorage.getItem('office_employees') || '[]'));
         fillEmployeeSelect(cached);
         showReceipt(`تعذر جلب الأسماء من Firebase: ${err.message}`, '#f87171');
       }
-    });
+    }
+
+    document.addEventListener('DOMContentLoaded', loadEmployeesFromCloud);
 
     async function submitScan(mode) {
+      if (isSubmitting) return;
+
       const empId = document.getElementById('empSelect').value;
       const enteredPass = document.getElementById('empPass').value.trim();
 
@@ -261,73 +288,74 @@
         return;
       }
 
-      let state = {};
-      try {
-        state = (await fetchFirebaseState()) || {};
-      } catch (err) {
-        showReceipt(`تعذر الاتصال بقاعدة البيانات: ${err.message}`, '#f87171');
-        return;
-      }
-
-      const employees = Array.isArray(state.employees) ? state.employees : [];
-      const emp = employees.find(e => String(e.id) === String(empId));
-      const expectedPass = String(emp?.password ?? emp?.pin ?? DEFAULT_PASS).trim();
-
-      if (!emp || enteredPass !== expectedPass) {
-        showReceipt('الباسورد غير صحيح.', '#f87171');
-        return;
-      }
-
-      const now = new Date();
-      const dateStr = now.toISOString().split('T')[0];
-      const timeStr = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-
-      const shiftCfg = state.shift_config || { startTime: '12:00', lateTime: '12:30' };
-      const [lateH, lateM] = String(shiftCfg.lateTime || '12:30').split(':').map(Number);
-      const currentMins = now.getHours() * 60 + now.getMinutes();
-      const isLate = currentMins > ((lateH || 12) * 60 + (lateM || 30));
-
-      const logs = Array.isArray(state.attendance) ? [...state.attendance] : [];
-      let todayLog = logs.find(l => l.empName === emp.name && l.date === dateStr);
-
-      if (mode === 'in') {
-        if (todayLog) {
-          todayLog.checkIn = timeStr;
-          todayLog.isLate = isLate;
-        } else {
-          todayLog = {
-            id: Date.now(),
-            empName: emp.name,
-            date: dateStr,
-            checkIn: timeStr,
-            checkOut: '-',
-            isLate
-          };
-          logs.unshift(todayLog);
-        }
-      } else {
-        if (todayLog) {
-          todayLog.checkOut = timeStr;
-        } else {
-          todayLog = {
-            id: Date.now(),
-            empName: emp.name,
-            date: dateStr,
-            checkIn: '-',
-            checkOut: timeStr,
-            isLate: false
-          };
-          logs.unshift(todayLog);
-        }
-      }
+      isSubmitting = true;
+      setButtonsDisabled(true);
 
       try {
+        const latestState = (await fetchFirebaseState()) || {};
+        const employees = normalizeList(latestState.employees);
+        const emp = employees.find(e => String(e.id) === String(empId));
+        const expectedPass = String(emp?.password ?? emp?.pin ?? DEFAULT_PASS).trim();
+
+        if (!emp || enteredPass !== expectedPass) {
+          showReceipt('الباسورد غير صحيح.', '#f87171');
+          return;
+        }
+
+        const now = new Date();
+        const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const timeStr = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+
+        const shiftCfg = latestState.shift_config && typeof latestState.shift_config === 'object'
+          ? latestState.shift_config
+          : { startTime: '12:00', lateTime: '12:30' };
+
+        const [lateH, lateM] = String(shiftCfg.lateTime || '12:30').split(':').map(Number);
+        const currentMins = now.getHours() * 60 + now.getMinutes();
+        const isLate = currentMins > ((lateH || 12) * 60 + (lateM || 30));
+
+        const logs = normalizeList(latestState.attendance);
+        let todayLog = logs.find(l => l.empName === emp.name && l.date === dateStr);
+
+        if (mode === 'in') {
+          if (todayLog) {
+            todayLog.checkIn = timeStr;
+            todayLog.isLate = isLate;
+          } else {
+            todayLog = {
+              id: Date.now(),
+              empName: emp.name,
+              date: dateStr,
+              checkIn: timeStr,
+              checkOut: '-',
+              isLate
+            };
+            logs.unshift(todayLog);
+          }
+        } else {
+          if (todayLog) {
+            todayLog.checkOut = timeStr;
+          } else {
+            todayLog = {
+              id: Date.now(),
+              empName: emp.name,
+              date: dateStr,
+              checkIn: '-',
+              checkOut: timeStr,
+              isLate: false
+            };
+            logs.unshift(todayLog);
+          }
+        }
+
         const updatedState = {
-          ...state,
+          ...latestState,
           employees,
           attendance: logs,
-          shift_config: shiftCfg
+          shift_config: shiftCfg,
+          updatedAt: Date.now()
         };
+
         await putFirebaseState(updatedState);
         localStorage.setItem('office_attendance', JSON.stringify(logs));
         document.getElementById('empPass').value = '';
@@ -337,6 +365,9 @@
         );
       } catch (err) {
         showReceipt(`فشل حفظ التسجيل في قاعدة البيانات: ${err.message}`, '#f87171');
+      } finally {
+        isSubmitting = false;
+        setButtonsDisabled(false);
       }
     }
   </script>
