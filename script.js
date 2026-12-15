@@ -1,4 +1,4 @@
-const CLOUD_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx28u4I74VN7ooLrsvT3ezfvrEiHDfw1sL6JphrjQZ8mVms12b70RFQAzUu8W3i28hQ/exec';
+const FIREBASE_DB_URL = 'https://officedeskapp-default-rtdb.firebaseio.com';
 const DEFAULT_EMP_PASS = '1234';
 const DEFAULT_PROVIDERS = ['Tru', 'Forsa', 'Blnk', 'ValU', 'Aman', 'Souhoola', 'Contact'];
 
@@ -98,20 +98,26 @@ function loadSalesData() {
   } catch {}
 }
 
+function firebaseStateUrl() {
+  const clean = String(FIREBASE_DB_URL || '').trim().replace(/\/+$/, '');
+  return `${clean}/office_desk_state.json`;
+}
+
 async function syncSheetUp() {
-  if (!CLOUD_SCRIPT_URL || !CLOUD_SCRIPT_URL.startsWith('https://')) return;
+  if (!FIREBASE_DB_URL || !FIREBASE_DB_URL.startsWith('https://')) return;
   try {
-    await fetch(CLOUD_SCRIPT_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    await fetch(firebaseStateUrl(), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        action: 'full_sync',
         employees,
         transactions,
         attendance: attendanceLogs,
         customers: customersList,
         monthlyClosings,
-        shift_config: shiftConfig
+        providers: providersList,
+        shift_config: shiftConfig,
+        updatedAt: Date.now()
       })
     });
   } catch (err) {
@@ -138,13 +144,12 @@ function mergeById(localArr, cloudArr) {
 }
 
 async function syncSheetDown() {
-  if (!CLOUD_SCRIPT_URL || !CLOUD_SCRIPT_URL.startsWith('https://')) return;
+  if (!FIREBASE_DB_URL || !FIREBASE_DB_URL.startsWith('https://')) return;
   try {
-    const res = await fetch(`${CLOUD_SCRIPT_URL}?t=${Date.now()}`);
+    const res = await fetch(`${firebaseStateUrl()}?t=${Date.now()}`, { cache: 'no-store' });
     if (!res.ok) return;
-    const json = await res.json();
-    const d = json && json.ok ? json.data : null;
-    if (!d) return;
+    const d = await res.json();
+    if (!d || typeof d !== 'object') return;
     let changed = false;
 
     if (Array.isArray(d.employees) && d.employees.length) {
@@ -170,6 +175,11 @@ async function syncSheetDown() {
     if (Array.isArray(d.monthlyClosings) && d.monthlyClosings.length) {
       monthlyClosings = mergeById(monthlyClosings, d.monthlyClosings);
       localStorage.setItem('office_monthly_closings', JSON.stringify(monthlyClosings));
+      changed = true;
+    }
+    if (Array.isArray(d.providers) && d.providers.length) {
+      providersList = Array.from(new Set([...DEFAULT_PROVIDERS, ...d.providers]));
+      localStorage.setItem('office_providers', JSON.stringify(providersList));
       changed = true;
     }
     if (d.shift_config && typeof d.shift_config === 'object') {
@@ -840,7 +850,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const type = document.getElementById('actionType')?.value || 'advance';
     const amt = Number(document.getElementById('actionAmount')?.value || 0) || 0;
     const note = String(document.getElementById('actionNote')?.value ?? '').trim();
-    const emp = employees.find(x => String(x.id) === String(id));
+    const emp = employees.find(x => String(e.id) === String(id));
     if (!emp || amt <= 0) return;
     emp.history.unshift({ type, amount: amt, note, date: todayYMD() });
     if (type === 'advance') emp.advances = (Number(emp.advances || 0) || 0) + amt;
