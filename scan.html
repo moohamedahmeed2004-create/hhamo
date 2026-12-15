@@ -133,7 +133,7 @@
       background: var(--input);
       border: 1px solid var(--border);
       text-align: center;
-      font-size: 0.92rem;
+      font-size: 0.95rem;
       font-weight: 800;
       display: none;
       word-break: break-word;
@@ -171,32 +171,28 @@
   </div>
 
   <script>
-    const CLOUD_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx28u4I74VN7ooLrsvT3ezfvrEiHDfw1sL6JphrjQZ8mVms12b70RFQAzUu8W3i28hQ/exec';
+    const FIREBASE_DB_URL = 'https://officedeskapp-default-rtdb.firebaseio.com';
     const DEFAULT_PASS = '1234';
 
-    function isCloudReady() {
-      return CLOUD_SCRIPT_URL && CLOUD_SCRIPT_URL.startsWith('https://');
+    function dbUrl(path) {
+      const clean = String(FIREBASE_DB_URL || '').trim().replace(/\/+$/, '');
+      return `${clean}/${path}.json`;
     }
 
-    async function fetchCloudState() {
-      if (!isCloudReady()) throw new Error('رابط السكريبت غير مضبوط');
-      const res = await fetch(`${CLOUD_SCRIPT_URL}?t=${Date.now()}`, { cache: 'no-store' });
+    async function fetchFirebaseState() {
+      const res = await fetch(`${dbUrl('office_desk_state')}?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
-      if (!json || !json.ok || !json.data) throw new Error(json?.error || 'رد السكريبت غير صالح');
-      return json.data;
+      return await res.json();
     }
 
-    async function postCloudPayload(payload) {
-      if (!isCloudReady()) return null;
-      const res = await fetch(CLOUD_SCRIPT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(payload)
+    async function putFirebaseState(stateObj) {
+      const res = await fetch(dbUrl('office_desk_state'), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(stateObj)
       });
-      if (!res.ok) return null;
-      const json = await res.json();
-      return json && json.ok ? json.data : null;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
     }
 
     function escapeText(str) {
@@ -221,7 +217,7 @@
       const select = document.getElementById('empSelect');
       const prev = select.value;
       if (!Array.isArray(list) || list.length === 0) {
-        select.innerHTML = '<option value="" disabled selected>لا يوجد موظفون في الشيت</option>';
+        select.innerHTML = '<option value="" disabled selected>لا يوجد موظفون مسجلون</option>';
         return;
       }
       select.innerHTML =
@@ -234,17 +230,20 @@
 
     document.addEventListener('DOMContentLoaded', async () => {
       try {
-        const cloudData = await fetchCloudState();
-        const list = Array.isArray(cloudData.employees) ? cloudData.employees : [];
+        const state = await fetchFirebaseState();
+        const list = Array.isArray(state?.employees) ? state.employees : [];
         localStorage.setItem('office_employees', JSON.stringify(list));
-        if (cloudData.shift_config && typeof cloudData.shift_config === 'object') {
-          localStorage.setItem('office_shift_config', JSON.stringify(cloudData.shift_config));
+        if (state?.shift_config && typeof state.shift_config === 'object') {
+          localStorage.setItem('office_shift_config', JSON.stringify(state.shift_config));
         }
         fillEmployeeSelect(list);
+        if (list.length === 0) {
+          showReceipt('قاعدة البيانات متصلة ولكن لا توجد أسماء موظفين مسجلة بعد.', '#f87171');
+        }
       } catch (err) {
         const cached = JSON.parse(localStorage.getItem('office_employees') || '[]');
         fillEmployeeSelect(cached);
-        showReceipt(`تعذر جلب الأسماء من الشيت: ${err.message}`, '#f87171');
+        showReceipt(`تعذر جلب الأسماء من Firebase: ${err.message}`, '#f87171');
       }
     });
 
@@ -262,18 +261,15 @@
         return;
       }
 
-      let employees = JSON.parse(localStorage.getItem('office_employees')) || [];
+      let state = {};
       try {
-        const cloudData = await fetchCloudState();
-        if (Array.isArray(cloudData.employees) && cloudData.employees.length > 0) {
-          employees = cloudData.employees;
-          localStorage.setItem('office_employees', JSON.stringify(employees));
-        }
-        if (cloudData.shift_config && typeof cloudData.shift_config === 'object') {
-          localStorage.setItem('office_shift_config', JSON.stringify(cloudData.shift_config));
-        }
-      } catch (_) {}
+        state = (await fetchFirebaseState()) || {};
+      } catch (err) {
+        showReceipt(`تعذر الاتصال بقاعدة البيانات: ${err.message}`, '#f87171');
+        return;
+      }
 
+      const employees = Array.isArray(state.employees) ? state.employees : [];
       const emp = employees.find(e => String(e.id) === String(empId));
       const expectedPass = String(emp?.password ?? emp?.pin ?? DEFAULT_PASS).trim();
 
@@ -286,12 +282,12 @@
       const dateStr = now.toISOString().split('T')[0];
       const timeStr = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
 
-      const shiftCfg = JSON.parse(localStorage.getItem('office_shift_config')) || { startTime: '12:00', lateTime: '12:30' };
+      const shiftCfg = state.shift_config || { startTime: '12:00', lateTime: '12:30' };
       const [lateH, lateM] = String(shiftCfg.lateTime || '12:30').split(':').map(Number);
       const currentMins = now.getHours() * 60 + now.getMinutes();
       const isLate = currentMins > ((lateH || 12) * 60 + (lateM || 30));
 
-      let logs = JSON.parse(localStorage.getItem('office_attendance')) || [];
+      const logs = Array.isArray(state.attendance) ? [...state.attendance] : [];
       let todayLog = logs.find(l => l.empName === emp.name && l.date === dateStr);
 
       if (mode === 'in') {
@@ -309,24 +305,6 @@
           };
           logs.unshift(todayLog);
         }
-        localStorage.setItem('office_attendance', JSON.stringify(logs));
-        try {
-          const updated = await postCloudPayload({
-            action: 'scan_attendance',
-            empName: emp.name,
-            mode: 'in',
-            dateStr,
-            timeStr,
-            isLate
-          });
-          if (updated && Array.isArray(updated.attendance)) {
-            localStorage.setItem('office_attendance', JSON.stringify(updated.attendance));
-          }
-        } catch (err) {
-          console.error(err);
-        }
-        document.getElementById('empPass').value = '';
-        showReceipt(`وقت الحضور: ${timeStr}`, '#22c55e');
       } else {
         if (todayLog) {
           todayLog.checkOut = timeStr;
@@ -341,24 +319,24 @@
           };
           logs.unshift(todayLog);
         }
+      }
+
+      try {
+        const updatedState = {
+          ...state,
+          employees,
+          attendance: logs,
+          shift_config: shiftCfg
+        };
+        await putFirebaseState(updatedState);
         localStorage.setItem('office_attendance', JSON.stringify(logs));
-        try {
-          const updated = await postCloudPayload({
-            action: 'scan_attendance',
-            empName: emp.name,
-            mode: 'out',
-            dateStr,
-            timeStr,
-            isLate: false
-          });
-          if (updated && Array.isArray(updated.attendance)) {
-            localStorage.setItem('office_attendance', JSON.stringify(updated.attendance));
-          }
-        } catch (err) {
-          console.error(err);
-        }
         document.getElementById('empPass').value = '';
-        showReceipt(`وقت المرواح: ${timeStr}`, '#38bdf8');
+        showReceipt(
+          mode === 'in' ? `وقت الحضور: ${timeStr}` : `وقت المرواح: ${timeStr}`,
+          mode === 'in' ? '#22c55e' : '#38bdf8'
+        );
+      } catch (err) {
+        showReceipt(`فشل حفظ التسجيل في قاعدة البيانات: ${err.message}`, '#f87171');
       }
     }
   </script>
